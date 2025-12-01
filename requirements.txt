@@ -1,0 +1,8 @@
+faiss==1.5.3
+jieba==0.42.1
+numpy==2.3.5
+python-dotenv==1.2.1
+PyYAML==6.0.2
+PyYAML==6.0.3
+rank_bm25==0.2.2
+sentence_transformers==5.1.0
