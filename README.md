@@ -1,3 +1,51 @@
+```mermaid
+graph TD
+    %% 定义样式
+    classDef input fill:#e1f5fe,stroke:#01579b,stroke-width:2px;
+    classDef agent fill:#fff9c4,stroke:#fbc02d,stroke-width:2px,rx:10;
+    classDef data fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,stroke-dasharray: 5 5;
+    classDef output fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px;
+
+    %% 第一层：输入与提取
+    Start(用户问题) -->|输入| Entity[实体提取]:::agent
+    Entity -->|提取企业名| Planner[ReAct 规划 Agent]:::agent
+    
+    %% 规划分流
+    Planner -->|生成| KW[业务关键词]:::data
+    Planner -->|确认| Name[标准企业名称]:::data
+
+    %% 第二层：双通道获取
+    subgraph Knowledge_Retrieval [通道A: 静态图谱检索]
+        KW --> Graph[产业链图谱数据库]:::data
+        Graph -->|检索关联| KeyProd[产业链位置 & 关键产品依赖]:::data
+    end
+
+    subgraph Info_Retrieval [通道B: 动态信息搜集]
+        Name & KW --> Crawler[联网爬虫工具]:::agent
+        Crawler -->|原始数据| Rank[排序算法]:::agent
+        Rank -->|筛选后| News[高相关性新闻]:::data
+    end
+
+    Start --> Rank
+
+    %% 第三层：核心分析（汇聚）
+    KeyProd & News --> Context(全量上下文 Context):::input
+    
+    subgraph Multi_Agent_Debate [风险评估博弈论坛]
+        Context --> Conservative[🛡️ 保守派 Agent<br/>关注脆弱性/断供风险]:::agent
+        Context --> Aggressive[⚔️ 激进派 Agent<br/>关注韧性/替代方案]:::agent
+        Conservative <-->|n轮辩论| Aggressive
+    end
+
+    %% 第四层：总结
+    Multi_Agent_Debate --> Manager[Manager/裁判 Agent]:::agent
+    Manager -->|综合评估| Report[供应链风险评估报告]:::output
+    %% Report --> Final(总结回答):::output
+
+```
+
+
+
 # 新闻排序系统方案
 
 ## 一、核心设计原则
@@ -233,7 +281,7 @@ $$
 
 为了方便与其他Agent（如风险评估Agent）交互，定义严格的数据接口。
 
-### 1. 系统输入 (Input)
+### 1. 系统输入 (Input)【待确定】
 
 系统接收两路输入：**用户的查询意图** 和 **原始新闻数据流**。
 
@@ -264,9 +312,9 @@ $$
 }
 ```
 
-### 2. 系统输出 (Output)
+### 2. 系统输出 (Output)【待确定】
 
-输出的是一个**有序的、结构化的、带注解的**列表，直接投喂给的“风险评估 Agent”。
+输出的是一个**有序的、结构化的、带注解的**列表，直接投喂给的“风险评估 Agent”
 
 ```json
 {
