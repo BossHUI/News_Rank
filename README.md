@@ -61,7 +61,7 @@ $$
 - **技术选型**：
   - 短文本（<512token）：Dense Embedding (`BGE-base`/`E5-base`) 做全局匹配
   - 长文本（>512token）：Multi-Vector (`ColBERT`) 做细粒度匹配，避免信息丢失
-  - 关键词强相关场景：叠加 Sparse Embedding（如bm25） 做关键词匹配（如用户问题含 “政策”“补贴” 等核心词，优先匹配含这些词的新闻）。【可选】
+  - 关键词强相关场景：叠加 Sparse Embedding（如bm25） 做关键词匹配（如用户问题含 “政策”“补贴” 等核心词，优先匹配含这些词的新闻）【可选】
 - 计算方法：
   - 稠密匹配得分：余弦相似度（归一化后 0~1）；
   - 关键词匹配得分：BM25 分数（归一化后 0~1）；
@@ -173,106 +173,7 @@ $$
 
     其中`α`为敏感度参数（如 0.2~0.5）。
 
-### 8. 代码实现片段 
-
-```python
-import numpy as np
-import time
-from datetime import datetime
-from sentence_transformers import SentenceTransformer, util
-from rank_bm25 import BM25Okapi
-import nltk
-
-# 1. 初始化模型
-dense_model = SentenceTransformer('BAAI/bge-base-zh-v1.5')# 中文新闻用中文模型
-tokenizer = nltk.tokenize.word_tokenize # 中文环境建议替换为 jieba
-
-# 2. 维度计算函数
-def calculate_relevance_score(user_query, news_content):
-    """语义相关性：稠密向量 + BM25"""
-    # 稠密匹配（语义）
-    query_emb = dense_model.encode(user_query, normalize_embeddings=True)
-    news_emb = dense_model.encode(news_content, normalize_embeddings=True)
-    dense_score = util.cos_sim(query_emb, news_emb).item()
-    
-    # BM25匹配 (简化版，实际应预计算)
-    tokenized_query = tokenizer(user_query.lower())
-    tokenized_news = tokenizer(news_content.lower())
-    bm25 = BM25Okapi([tokenized_news])
-    bm25_score_norm = min(bm25.get_scores(tokenized_query)[0] / 10, 1.0)
-    
-    return 0.7 * dense_score + 0.3 * bm25_score_norm
-
-def calculate_timeliness_score_simple(news_publish_time, lambda_decay=0.1):
-    """时效性：指数衰减（简易版）"""
-    publish_ts = time.mktime(datetime.strptime(news_publish_time, "%Y-%m-%d %H:%M:%S").timetuple())
-    delta_hours = (time.time() - publish_ts) / 3600
-    return max(np.exp(-lambda_decay * delta_hours), 0.0)
-
-def calculate_timeliness_score(news_publish_time, time_unit="hour", lambda_decay=0.1):
-    """
-    计算时效性得分（指数衰减）
-    :param news_publish_time: 新闻发布时间（字符串，如"2024-10-01 11:00:00"）
-    :param time_unit: 时间单位（"hour"或"day"）
-    :param lambda_decay: 衰减系数
-    :return: 时效性得分（0~1）
-    """
-    # 转换为时间戳
-    publish_ts = time.mktime(datetime.strptime(news_publish_time, "%Y-%m-%d %H:%M:%S").timetuple())
-    current_ts = time.time()
-    delta = current_ts - publish_ts  # 秒数差
-
-    # 转换为目标时间单位
-    if time_unit == "hour":
-        delta_unit = delta / 3600 # 小时级
-    elif time_unit == "day":
-        delta_unit = delta / 86400 # 天级
-    else:
-        delta_unit = delta / 3600  # 默认小时级
-
-    # 指数衰减，确保得分≥0
-    timeliness_score = max(np.exp(-lambda_decay * delta_unit), 0.0)
-    return timeliness_score
-
-def get_source_weight(source):
-    """权威性：查表"""
-    mapping = {"新华社": 1.0, "财新": 0.9, "国际矿业网": 0.9, "默认": 0.4}
-    return mapping.get(source, 0.4)
-
-def calculate_risk_bias(news_content, risk_keywords):
-    """风险偏好（简单规则版）"""
-    for word in risk_keywords:
-        if word in news_content:
-            return 1.2 # 命中风险词，得分放大20%
-    return 1.0
-
-# 3. 综合排序流程 (Fine Ranking)
-def rank_news(user_query, candidate_news_list):
-    ranked_news = []
-    risk_words = ["罢工", "断供", "违规", "制裁"]
-    
-    for news in candidate_news_list:
-        # 基础得分
-        relevance = calculate_relevance_score(user_query, news['content'])
-        timeliness = calculate_timeliness_score(news['publish_time'])
-        authority = get_source_weight(news['source'])
-        
-        # 风险/供应链场景加权
-        risk_multiplier = calculate_risk_bias(news['content'], risk_words)
-        
-        # 综合打分 (权重可配置)
-        total_score = (0.4 * relevance + 0.3 * timeliness + 0.2 * authority + 0.1* preference) * risk_multiplier
-        
-        ranked_news.append({
-            "id": news['id'],
-            "title": news['title'],
-            "total_score": total_score,
-            "breakdown": {"rel": relevance, "time": timeliness, "auth": authority}
-        })
-    
-    # 降序排列
-    return sorted(ranked_news, key=lambda x: x['total_score'], reverse=True)
-```
+### 
 
 ## 四、排序系统流程
 
@@ -323,79 +224,8 @@ def rank_news(user_query, candidate_news_list):
    - 查表得 $S_{auth}$，时间衰减得$S_{time}$
 4. **加权融合**：计算基础得分 $S_{base}$=∑*S*×*W*
 5. **知识增强**：若新闻涉及“ABC的芯片供应商XYZ破产”，查图谱确认 XYZ 是一级供应商 → *K*=1.4
-6. **最终得分**：$S_{totle}$=*S*base×1.4
-7. **多样性重排**：Top 20 中应用 MMR，选出 5 篇覆盖“供应链中断”“股价波动”“监管问询”等不同视角。
-
-
-
-参考代码：
-
-```python
-import numpy as np
-
-def news_ranking_algorithm(user_query, user_preference, news_database, top_k=10):
-    """
-    完整新闻排序算法
-    :param user_query: 用户问题
-    :param user_preference: 用户偏好字典
-    :param news_database: 新闻数据库（含向量+元数据，可从FAISS/Chroma查询）
-    :param top_k: 返回TopK条新闻
-    :return: 排序后的新闻列表（含得分）
-    """
-    # 步骤1：从向量数据库检索候选新闻（粗排，快速筛选Top100）
-    query_emb = dense_model.encode(user_query, normalize_embeddings=True)
-    candidate_news = news_database.search(query_emb, top_n=100)  # 向量数据库检索
-    
-    # 步骤2：对候选新闻计算综合得分
-    ranked_news = []
-    for news in candidate_news:
-        # 提取新闻元数据
-        news_content = news["title"] + " " + news["content"]  # 标题+正文提升匹配精度
-        news_publish_time = news["publish_time"]
-        news_source = news["source"]
-        news_tags = news["tags"]
-
-        # 计算各维度得分
-        relevance_score = calculate_relevance_score(user_query, news_content)
-        timeliness_score = calculate_timeliness_score(news_publish_time)
-        authority_score = get_source_weight(news_source)  # 映射来源权重
-        preference_score = calculate_preference_score(news_tags, user_preference)
-
-        # 综合得分（权重可通过数据标注调优）
-        total_score = (
-            0.4 * relevance_score
-            + 0.3 * timeliness_score
-            + 0.2 * authority_score
-            + 0.1 * preference_score
-        )
-
-        ranked_news.append({
-            "news_id": news["news_id"],
-            "title": news["title"],
-            "content": news["content"],
-            "total_score": total_score,
-            "breakdown": {
-                "relevance": relevance_score,
-                "timeliness": timeliness_score,
-                "authority": authority_score,
-                "preference": preference_score
-            }
-        })
-
-    # 步骤3：按综合得分降序排序，返回TopK
-    ranked_news.sort(key=lambda x: x["total_score"], reverse=True)
-    return ranked_news[:top_k]
-	
-    # 辅助函数：来源权重映射
-    def get_source_weight(source):
-        source_weight_map = {
-            "人民日报": 1.0, "新华社": 1.0,
-            "36氪": 0.9, "财新": 0.9,
-            "北京日报": 0.7, "丁香医生": 0.7,
-            "默认": 0.4
-        }
-        return source_weight_map.get(source, 0.4)
-```
+6. **最终得分**：$S_{totle}$=$S_{base}$×1.4
+7. **多样性重排**：Top 20 中应用 MMR，选出 5 篇覆盖“供应链中断”“股价波动”“监管问询”等不同视角
 
 
 
@@ -491,7 +321,7 @@ def news_ranking_algorithm(user_query, user_preference, news_database, top_k=10)
 - A/B 测试：上线不同权重组合，根据用户点击转化率（CTR）、停留时长调整（如提升相关性权重后 CTR 上升，则保留）；
 - 动态权重：根据新闻类型调整（如突发新闻→时效性权重 0.3，行业报告→权威性权重 0.25）。
 
-## 2. 代码改进历史
+### 2. 代码改进历史
 
 #### 2024-11-29: 基于 doc_rank.py 的改进
 
@@ -544,7 +374,7 @@ def news_ranking_algorithm(user_query, user_preference, news_database, top_k=10)
 - 相关新闻的去重与聚类
 - 枢纽新闻的优先推送
 
-### 2025-12-01: 构图效率优化（Top50 + FAISS ANN）
+#### 2025-12-01: 构图效率优化（Top50 + FAISS ANN）
 
 改进目标：避免 O(N^2) 两两相似度比较在大候选集下的计算爆炸。
 
