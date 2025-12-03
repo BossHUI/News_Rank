@@ -1,52 +1,4 @@
-```mermaid
-graph TD
-    %% 定义样式
-    classDef input fill:#e1f5fe,stroke:#01579b,stroke-width:2px;
-    classDef agent fill:#fff9c4,stroke:#fbc02d,stroke-width:2px,rx:10;
-    classDef data fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,stroke-dasharray: 5 5;
-    classDef output fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px;
-
-    %% 第一层：输入与提取
-    Start(用户问题) -->|输入| Entity[实体提取]:::agent
-    Entity -->|提取企业名| Planner[ReAct 规划 Agent]:::agent
-    
-    %% 规划分流
-    Planner -->|生成| KW[业务关键词]:::data
-    Planner -->|确认| Name[标准企业名称]:::data
-
-    %% 第二层：双通道获取
-    subgraph Knowledge_Retrieval [通道A: 静态图谱检索]
-        KW --> Graph[产业链图谱数据库]:::data
-        Graph -->|检索关联| KeyProd[产业链位置 & 关键产品依赖]:::data
-    end
-
-    subgraph Info_Retrieval [通道B: 动态信息搜集]
-        Name & KW --> Crawler[联网爬虫工具]:::agent
-        Crawler -->|原始数据| Rank[排序算法]:::agent
-        Rank -->|筛选后| News[高相关性新闻]:::data
-    end
-
-    Start --> Rank
-
-    %% 第三层：核心分析（汇聚）
-    KeyProd & News --> Context(全量上下文 Context):::input
-    
-    subgraph Multi_Agent_Debate [风险评估博弈论坛]
-        Context --> Conservative[🛡️ 保守派 Agent<br/>关注脆弱性/断供风险]:::agent
-        Context --> Aggressive[⚔️ 激进派 Agent<br/>关注韧性/替代方案]:::agent
-        Conservative <-->|n轮辩论| Aggressive
-    end
-
-    %% 第四层：总结
-    Multi_Agent_Debate --> Manager[Manager/裁判 Agent]:::agent
-    Manager -->|综合评估| Report[供应链风险评估报告]:::output
-    %% Report --> Final(总结回答):::output
-
-```
-
-
-
-# 新闻排序系统方案
+# 新闻排序系统
 
 ## 一、核心设计原则
 
@@ -102,126 +54,229 @@ $$
 
 ## 三、核心排序维度与计算方法（re-ranking）
 
+### 最终得分计算公式
+
+$$
+\mathrm{Score}_{\mathrm{total}} = S_{base} \times K_{boost} \times \text{textrank\_boost}
+$$
+
+其中：
+- $S_{base}$：基础得分（加权求和）
+- $K_{boost}$：知识图谱增强系数（≥1.0）
+- $\text{textrank\_boost}$：TextRank 全局重要性加权（1.0~1.2）
+
 ### 1. 语义相关性 (Semantic Relevance) - 权重最高
 
-**目标**：精准捕捉用户问题与新闻的语义关联，决定“贴不贴合”。（如用户问 “新能源汽车政策”，优先匹配 “2024 新能源汽车补贴政策”，而非泛泛的 “汽车行业新闻”）。
+**目标**：精准捕捉用户问题与新闻的语义关联，决定"贴不贴合"。（如用户问 "新能源汽车政策"，优先匹配 "2024 新能源汽车补贴政策"，而非泛泛的 "汽车行业新闻"）。
 
 - **技术选型**：
-  - 短文本（<512token）：Dense Embedding (`BGE-base`/`E5-base`) 做全局匹配
-  - 长文本（>512token）：Multi-Vector (`ColBERT`) 做细粒度匹配，避免信息丢失
-  - 关键词强相关场景：叠加 Sparse Embedding（如bm25） 做关键词匹配（如用户问题含 “政策”“补贴” 等核心词，优先匹配含这些词的新闻）【可选】
-- 计算方法：
-  - 稠密匹配得分：余弦相似度（归一化后 0~1）；
-  - 关键词匹配得分：BM25 分数（归一化后 0~1）；
+  - 使用 `BAAI/bge-base-zh-v1.5` 作为 Dense Embedding 模型，对查询和新闻正文（标题+正文）进行批量编码
+  - 使用 `rank_bm25` + `jieba` 进行中文分词和关键词匹配
   - **混合检索**：`0.7 × 稠密得分 + 0.3 × BM25得分`
+- **计算方法**：
+  - 稠密匹配得分：使用 `SentenceTransformer` 对查询和文档进行编码，计算余弦相似度（归一化后 0~1）
+  - 关键词匹配得分：使用 BM25 算法计算分数，采用 **Z-score 归一化**处理长尾分布，提升鲁棒性
+  - 文本处理：使用 `标题 + 正文` 的组合文本进行匹配，提升匹配精度
 
 ### 2. 时效性 (Timeliness) - 动态权重
 
-**目标**：根据新闻发布时间与当前时间的差距进行衰减，决定“新不新”。（如用户问 “今日股市行情”，1 小时前的新闻比 3 天前的重要 10 倍）。
+**目标**：根据新闻发布时间与当前时间的差距进行衰减，决定"新不新"。（如用户问 "今日股市行情"，1 小时前的新闻比 3 天前的重要 10 倍）。
 
-- 计算公式（指数衰减）：
+- **计算公式（指数衰减，小时级）**：
   $$
-  S_{time} = e^{-\lambda \times \frac{(T_{now} - T_{pub})}{Unit}}
+  S_{time} = e^{-\lambda \times \Delta_{hours}}
   $$
+  
+  其中：
+  - $\lambda$：衰减系数（默认值：0.1，表示约 10 小时后得分衰减到 0.37）
+  - $\Delta_{hours}$：当前时间与新闻发布时间的差值（小时）
+  - 时间格式支持：`YYYY-MM-DD` 或 `YYYY-MM-DD HH:MM:SS`，自动兼容处理
 
-  - $\lambda$：衰减系数（需调优，如 λ=0.1 表示 “10 个时间单位后得分衰减到 0.37”）；
+- **示例**：当前时间 2024-10-01 12:00，新闻 A 发布于 2024-10-01 11:00（1 小时前），新闻 B 发布于 2024-09-28 12:00（3 天前，72小时），λ=0.1：
+  - 新闻 A 得分 = exp(-0.1×1) ≈ 0.905
+  - 新闻 B 得分 = exp(-0.1×72) ≈ 0.0007（几乎无权重）
 
-  - $T_{now}$、$T_{pub}$：当前时间、新闻发布时间
-
-  - $Unit$：时间单位，根据新闻类型调整（如突发新闻用 “小时”，行业新闻用 “天”）；
-
-- 示例：当前时间 2024-10-01 12:00，新闻 A 发布于 2024-10-01 11:00（1 小时前），新闻 B 发布于 2024-09-28 12:00（3 天前），λ=0.1（小时级）：
-
-  - 新闻 A 得分 = exp (-0.1×1) ≈ 0.905；
-  - 新闻 B 得分 = exp (-0.1×72) ≈ 0.0007（几乎无权重）
-
-- **策略调整**：
-
-  - **突发事件**（地震、罢工）：$\lambda$ 较大（如0.3），24小时后权重极低
-  - **深度/合规**（政策、碳足迹）：$\lambda$ 较小（如0.05），半年前的报道仍具高权重
+- **实现细节**：
+  - 使用 `publish_time` 字段（若缺失则回退到 `crawl_time`）
+  - 处理未来日期异常（返回 0.5 默认值）
+  - 时间解析失败时返回 0.5 作为默认中等权重
 
 ### 3. 权威性 (Authority) - 信任背书
 
-**目标**：基于来源的可信度打分，决定“信不信”
+**目标**：基于来源的可信度打分，决定"信不信"
 
-- **计算方法**：基于预定义权重表映射【待确定】
+- **计算方法**：基于预定义权重表映射，支持通过 `config.yaml` 文件动态配置
   
   | 新闻来源类型          | 权重 | 示例                           |
   | --------------------- | ---- | ------------------------------ |
   | 国家级官媒            | 1.0  | 人民日报、新华社、路透社       |
-  | 行业权威媒体          | 0.9  | 36 氪（科技）、财新（财经）    |
-  | 地方媒体 / 知名自媒体 | 0.7  | 北京日报、丁香医生             |
-  | 普通自媒体            | 0.4  | 个人公众号、小网站、普通自媒体 |
+  | 行业权威媒体          | 0.9  | 36 氪、36kr、财新              |
+  | 知名媒体              | 0.85 | 澎湃新闻                        |
+  | 地方/行业媒体         | 0.7-0.8 | 每日经济新闻(0.8)、北京日报(0.7) |
+  | 平台来源              | 0.4-0.6 | 知乎(0.6)、bilibili(0.5)、微博/头条号/抖音(0.4) |
+  | 未匹配来源            | 0.5  | 默认权重                        |
 
-- **动态更新**：可结合历史准确性反馈机制动态调整媒体权重
+- **实现细节**：
+  - 使用 `source_platform` 字段进行匹配（若缺失则回退到 `source` 字段）
+  - 支持大小写不敏感匹配
+  - 配置优先级：`config.yaml` > 默认配置（`DEFAULT_MEDIA_MAPPING`）
 
-### 4. 垂直场景特化维度（风险/供应链）【待确定】
+### 4. 用户偏好 (User Preference) - 语义增强
 
-**目标**：让排序适配特定业务场景（如风险评估、供应链监控）
+**目标**：根据用户偏好标签或兴趣领域进行个性化排序
 
-- **负面偏好 (Negative Bias)**：
-  - 在风险场景下，“坏消息”价值 > “好消息”。
-  - 若情感极性检测为“负面”，得分上浮；若是“新品发布”等公关稿，权重降低
-- **产业链传导 (Supply Chain Propagation)**：
-  - **逻辑**：若用户查“A公司”，新闻讲“B公司罢工”
-  - **计算**：查询知识图谱，若存在 `B --供应--> A` 关系，则该新闻的相关性得分被放大，防止被误删
+- **计算方法**：
+  - **优先策略**：使用 Embedding 语义相似度
+    - 基于用户偏好标签（如 `{'科技': 0.8, '娱乐': 0.1}`）加权生成用户兴趣向量
+    - 对用户偏好标签进行加权编码并加权平均，得到用户兴趣向量
+    - 计算用户兴趣向量与新闻向量的余弦相似度（0~1）
+  - **回退策略**：标签精确匹配
+    - 若新闻标签与用户偏好标签有交集，计算平均匹配度
+    - 无匹配时返回 0.2 作为基础分
+    - 无用户偏好时返回 0.5 作为默认值
 
-### 5.  多样性控制（Maximal Marginal Relevance, MMR）【待确定位置】
+- **优势**：支持语义相近匹配（如"芯片"≈"半导体"），比严格标签匹配更灵活
+
+### 5. 加权求和设计
+
+- **目标**：识别被多篇新闻引用的核心事件，提升其权重
+
+- **实现方式**：
+  - 构建新闻相似度图：从 Top50 候选新闻中构建相似度图（基于初步得分：0.7×Dense + 0.3×BM25）
+  - 使用 FAISS ANN（近似最近邻）优化构图效率，避免 O(N²) 暴力比较
+    - 相似度阈值：0.3
+    - 近邻搜索数量：10
+    - 若 FAISS 不可用，自动回退到有限对比的构图方式
+  - 应用 PageRank 算法计算全局重要性：
+    - 阻尼系数：0.85
+    - 最大迭代次数：100
+    - 收敛条件：权重变化 < 1e-5
+  - TextRank 加权：$textrank\_boost = 1.0 + 0.2 \times textrank\_weight$（最多提升 20%）
+  - 核心事件标记：TextRank 权重 > 0.7 的新闻标记为 `is_core_event=True`
+
+- **优势**：
+  - 从全局视角识别枢纽新闻（被多篇报道引用的重大事件）
+  - 构图复杂度从 O(N²) 降至 O(M·k)，其中 M≤50，k 为近邻数
+
+### 7. 多样性控制（Maximal Marginal Relevance, MMR）
 
 - **目标**：避免 top-K 结果同质化（如全部聚焦同一罢工事件）
 
 - **实现方式**：
+  - 在质量阈值过滤后，应用于 Top 20 候选集进行重排
+  - MMR 公式：
+    $$
+    \mathrm{MMR}(D_i)=\lambda\cdot\mathrm{Score}_{\mathrm{total}}(D_i)-(1-\lambda)\cdot\max_{D_j\in S}\mathrm{Sim}(D_i,D_j)
+    $$
+    其中：
+    - `S` 是已选文档集合
+    - $\lambda=0.8$（强调相关性）
+    - 多样性惩罚项结合语义相似度和关键词相似度：
+      - 语义相似度（70%）：使用预计算的 Embedding 向量计算余弦相似度
+      - 关键词相似度（30%）：使用 `calculate_inter_news_similarity` 计算（优先使用 Embedding，回退到 Jaccard）
 
-  - 在排序后阶段应用 MMR 算法：
+- **应用阶段**：在最终输出前，从 Top 20 中选出 Top K（默认 10）篇兼具相关性和多样性的新闻
 
-  $$
-  \mathrm{MMR}(D_i)=\lambda\cdot\mathrm{Score}_{\mathrm{total}}(D_i)-(1-\lambda)\cdot\max_{D_j\in S}\mathrm{Sim}(D_i,D_j)
-  $$
+### 5. 加权求和设计
 
-  其中`S` 是已选文档集合，Sim 可用 Sentence-BERT 计算语义相似度。
+**基础得分计算公式**：
+$$
+S_{base} = S_{rel} \times W_{rel} + S_{time} \times W_{time} + S_{auth} \times W_{auth} + S_{pref} \times W_{pref}
+$$
 
-  - *λ*∈[0,1] 控制相关性与多样性的平衡（通常取 0.7~0.8）
-
-> 注：MMR 通常不在单篇打分阶段计算，而是在 Top-N 排序后用于重排（re-ranking），但其效果可视为对“信息覆盖广度”的间接打分
-
-### 6. 加权求和设计【待调整】
-
-典型维度及权重示例（可根据客户风险偏好调整）：
+**默认权重配置**（可根据查询意图动态调整）：
 
 | 维度   | 符号       | 默认权重 *W* | 说明                   |
 | ------ | ---------- | ------------ | ---------------------- |
-| 关联度 | $S_{rel}$  | 0.4          | 最基础，决定新闻与查询的贴合度。**混合检索**：$0.7 \times \text{Dense} + 0.3 \times \text{BM25}$。BM25 分数需在候选集内进行**Min-Max归一化** |
-| 时效性 | $S_{time}$ | 0.4          | 动态衰减，决定新闻的新鲜度。衰减函数：$S_{time} = e^{-\lambda \times \frac{(T_{now} - T_{pub})}{Unit}}$ |
-| 权威性 | $S_{auth}$ | 0.1          |基于来源的可信度打分。查表映射，支持结合历史准确性反馈机制动态调整|
-| 偏好   | $S_{pre}$  | 0.1          | 适配用户或场景的特定倾向（如风险偏好、行业偏好）。基于新闻标签和用户预设偏好平均匹配度计算 |
+| 关联度 | $S_{rel}$  | 0.6          | 最基础，决定新闻与查询的贴合度。**混合检索**：$0.7 \times \text{Dense} + 0.3 \times \text{BM25}$。BM25 分数使用**Z-score归一化**处理长尾分布 |
+| 时效性 | $S_{time}$ | 0.4          | 动态衰减，决定新闻的新鲜度。衰减函数：$S_{time} = e^{-\lambda \times \Delta_{hours}}$，默认 $\lambda=0.1$（小时级） |
+| 权威性 | $S_{auth}$ | 0.0          | 基于来源的可信度打分。查表映射，支持通过 `config.yaml` 配置 |
+| 偏好   | $S_{pref}$ | 0.0          | 适配用户或场景的特定倾向。优先使用 Embedding 语义相似度，回退到标签匹配 |
 
-### 7. 知识图谱增强（$K_{boost}$）与推理(reasoning)
+**动态权重调整**：
+- 当查询包含"最新"或"今日"关键词时，权重自动调整为：
+  - $W_{rel}=0.3, W_{time}=0.5, W_{auth}=0.1, W_{pref}=0.1$
+  - 提升时效性权重，适配实时性查询需求
+
+### 6. 知识图谱增强（$K_{boost}$）与推理(reasoning)
 
 - **作用**：在特定业务场景下动态放大得分，同时生成可解释的推理理由
 
-- **逻辑**：若新闻实体与目标企业存在“高风险路径”（如 2 跳内供应链关系），则触发 boost
+- **实现逻辑**（当前为模拟实现，生产环境应查询 Neo4j 等知识图谱）：
+  - 基于风险关键词匹配（支持通过 `config.yaml` 配置）
+  - 默认风险关键词及权重：断供(1.5)、罢工(1.4)、停产(1.4)、制裁(1.5)、破产(1.5)、违规(1.3)、环保违规(1.3)、地缘政治(1.2)、火灾(1.3)、违约(1.3)、贪腐(1.3)
 
-- **典型场景**：
+- **典型场景与计算规则**：
 
-  - **产业链传导**：若新闻涉及某供应商暴雷，而目标企业是其核心客户，则 $K_{boost}$=1.5
-  - **高管关联**：新闻主角是目标企业前高管，且涉贪腐 → *K*=1.3
-  - **地域/行业热点**：当前行业处于监管风暴期（如教培、地产），同类风险事件 *K*=1.2
+  - **隐性风险传导**：新闻包含风险关键词但未直接提及目标实体
+    - $K_{boost}$ = 匹配到的风险关键词的最大权重值（如 1.5）
+    - 推理理由：`"检测到上游风险事件(关键词)。虽未直接提及{target_entity}，但基于知识图谱推断存在供应链传导风险。"`
+  
+  - **直接风险关联**：新闻包含风险关键词且直接提及目标实体
+    - $K_{boost}$ = 1.0 + 0.1 × 匹配到的风险关键词数量
+    - 推理理由：`"目标主体{target_entity}直接关联高风险关键词(关键词列表)。"`
+  
+  - **直接提及**：新闻直接提及目标实体但无风险关键词
+    - $K_{boost}$ = 1.05
+    - 推理理由：`"新闻直接提及目标主体{target_entity}。"`
+  
+  - **常规匹配**：无风险关键词且未提及目标实体
+    - $K_{boost}$ = 1.0
+    - 推理理由：`"常规相关性匹配。"`
+
+- **未来扩展**：
+  - 生产环境应查询 Neo4j 等知识图谱获取实际的供应链关系
+  - 支持多跳路径查询（如 2 跳内供应链关系）
+  - 支持高管关联、地域/行业热点等复杂场景
+
+### 7. TextRank 全局重要性增强
+
+- **目标**：识别被多篇新闻引用的核心事件，提升其权重
 
 - **实现方式**：
+  - 构建新闻相似度图：从 Top50 候选新闻中构建相似度图（基于初步得分：0.7×Dense + 0.3×BM25）
+  - 使用 FAISS ANN（近似最近邻）优化构图效率，避免 O(N²) 暴力比较
+    - 相似度阈值：0.3
+    - 近邻搜索数量：10
+    - 若 FAISS 不可用，自动回退到有限对比的构图方式
+  - 应用 PageRank 算法计算全局重要性：
+    - 阻尼系数：0.85
+    - 最大迭代次数：100
+    - 收敛条件：权重变化 < 1e-5
+  - TextRank 加权：$textrank\_boost = 1.0 + 0.2 \times textrank\_weight$（最多提升 20%）
+  - 核心事件标记：TextRank 权重 > 0.7 的新闻标记为 `is_core_event=True`
 
-  - 构建企业知识图谱（节点：公司、人、产品；边：控股、任职、供应链）
+- **优势**：
+  - 从全局视角识别枢纽新闻（被多篇报道引用的重大事件）
+  - 构图复杂度从 O(N²) 降至 O(M·k)，其中 M≤50，k 为近邻数
 
-  - 当新闻中实体与目标企业存在“高风险路径”（如 2 跳内供应链关系），触发 boost
+### 8. 多样性控制（Maximal Marginal Relevance, MMR）
 
-  - $K_{boost}$可设计为：
+- **目标**：避免 top-K 结果同质化（如全部聚焦同一罢工事件）
+
+- **实现方式**：
+  - 在质量阈值过滤后，应用于 Top 20 候选集进行重排
+  - MMR 公式：
     $$
-    K_{boost} = 1 + α · PathRiskScore
+    \mathrm{MMR}(D_i)=\lambda\cdot\mathrm{Score}_{\mathrm{total}}(D_i)-(1-\lambda)\cdot\max_{D_j\in S}\mathrm{Sim}(D_i,D_j)
     $$
-    
+    其中：
+    - `S` 是已选文档集合
+    - $\lambda=0.8$（强调相关性）
+    - 多样性惩罚项结合语义相似度和关键词相似度：
+      - 语义相似度（70%）：使用预计算的 Embedding 向量计算余弦相似度
+      - 关键词相似度（30%）：使用 `calculate_inter_news_similarity` 计算（优先使用 Embedding 余弦相似度，回退到 Jaccard）
 
-    其中`α`为敏感度参数（如 0.2~0.5）
+- **应用阶段**：在最终输出前，从 Top 20 中选出 Top K（默认 10）篇兼具相关性和多样性的新闻
 
- 
+### 9. 质量阈值过滤
+
+- **目标**：过滤低价值新闻，确保返回结果的质量
+
+- **实现方式**：
+  - 质量阈值：0.3（`total_score < 0.3` 的新闻被丢弃）
+  - 若过滤后无高价值新闻，返回明确提示信息：`"未发现高价值新闻，建议扩大查询范围或调整搜索条件"`
+  - 统计丢弃率和核心事件数量，便于监控和调优
 
 ## 四、排序系统流程
 
@@ -265,15 +320,59 @@ $$
 
 ### 2. 在线排序流程（用户查询时）
 
-1. **输入**：目标企业“ABC科技”，时间窗口 7 天，候选新闻 1000 篇
-2. **预处理**：过滤无关媒体、提取实体、链接知识图谱
-3. 打分阶段
-   - 每篇新闻经 Cross-Encoder 输出$S_{rel}$
-   - 查表得 $S_{auth}$，时间衰减得$S_{time}$
-4. **加权融合**：计算基础得分 $S_{base}$=∑*S*×*W*
-5. **知识增强**：若新闻涉及“ABC的芯片供应商XYZ破产”，查图谱确认 XYZ 是一级供应商 → *K*=1.4
-6. **最终得分**：$S_{totle}$=$S_{base}$×1.4
-7. **多样性重排**：Top 20 中应用 MMR，选出 5 篇覆盖“供应链中断”“股价波动”“监管问询”等不同视角
+**主入口函数**：`news_ranking_service(user_query, target_entity, news_candidates, user_pref=None, top_k=10)`
+
+**详细流程**：
+
+1. **输入验证**：检查候选新闻列表是否为空，若为空则直接返回空结果
+
+2. **批处理准备**：
+   - 使用 `BAAI/bge-base-zh-v1.5` 对用户查询进行编码，得到查询向量 `query_emb`
+   - 提取新闻文本：`标题 + 正文`（优先使用 `news_body`，回退到 `content`）
+   - 批量编码所有新闻文档，得到文档向量列表 `doc_embs`
+   - 批量计算稠密相似度得分：`dense_scores = cos_sim(query_emb, doc_embs)`
+   - 批量计算 BM25 得分（使用 Z-score 归一化）：`bm25_scores = calculate_bm25_scores(query, doc_contents)`
+
+3. **TextRank 全局重要性计算**（优化构图效率）：
+   - 从候选集中选取 Top50（基于初步得分：0.7×Dense + 0.3×BM25）
+   - 使用 FAISS ANN 构建新闻相似度图（相似度阈值 0.3，近邻数 10）
+   - 应用 PageRank 算法计算 TextRank 权重
+   - 将子图权重映射回原索引（未参与子图的新闻权重为 0.0）
+
+4. **精排打分阶段**（遍历每条新闻）：
+   - **语义相关性**：$S_{rel} = 0.7 \times \text{dense\_scores}[i] + 0.3 \times \text{bm25\_scores}[i]$
+   - **时效性**：$S_{time} = \exp(-\lambda \times \Delta_{hours})$（使用 `publish_time` 字段，默认 $\lambda=0.1$）
+   - **权威性**：$S_{auth} = \text{get\_source\_weight}(\text{source\_platform})$（查表映射）
+   - **偏好得分**：$S_{pref} = \text{calculate\_preference\_score}(\text{tags}, \text{user\_pref}, \text{news\_embedding})$（优先使用 Embedding 语义相似度）
+   - **动态权重调整**：
+     - 默认：$W_{rel}=0.6, W_{time}=0.4, W_{auth}=0.0, W_{pref}=0.0$
+     - 若查询含"最新"或"今日"：$W_{rel}=0.3, W_{time}=0.5, W_{auth}=0.1, W_{pref}=0.1$
+   - **基础得分**：$S_{base} = S_{rel} \times W_{rel} + S_{time} \times W_{time} + S_{auth} \times W_{auth} + S_{pref} \times W_{pref}$
+   - **知识图谱增强**：$K_{boost}, \text{reasoning} = \text{apply\_knowledge\_boost}(\text{news\_item}, \text{target\_entity})$（基于风险关键词匹配）
+   - **TextRank 加权**：$\text{textrank\_boost} = 1.0 + 0.2 \times \text{textrank\_weights}[i]$（最多提升 20%）
+   - **最终得分**：$\text{total\_score} = S_{base} \times K_{boost} \times \text{textrank\_boost}$
+
+5. **质量阈值过滤**：
+   - 按 `total_score` 降序排序
+   - 过滤阈值：0.3（得分 < 0.3 的新闻被丢弃）
+   - 若过滤后无高价值新闻，返回明确提示信息
+
+6. **MMR 多样性重排**：
+   - 从高质量结果中选取 Top 20 作为候选池
+   - 应用 MMR 算法（$\lambda=0.8$，启用关键词相似度增强）
+   - 选出 Top K（默认 10）篇兼具相关性和多样性的新闻
+
+7. **格式化输出**：
+   - 清理中间数据（删除 `embedding` 字段）
+   - 添加 `rank` 和 `final_score` 字段
+   - 统计核心事件数量（`is_core_event=True` 的新闻数）
+   - 返回符合设计文档规范的 JSON 结构
+
+**性能优化**：
+- 批量编码避免逐条处理
+- FAISS ANN 优化构图复杂度（O(N²) → O(M·k)）
+- 质量阈值过滤减少无效计算
+- 结构化 JSON 日志记录处理时间和统计信息
 
 
 
@@ -312,36 +411,50 @@ $$
 }
 ```
 
-### 2. 系统输出 (Output)【待确定】
+### 2. 系统输出 (Output)
 
-输出的是一个**有序的、结构化的、带注解的**列表，直接投喂给的“风险评估 Agent”
+输出的是一个**有序的、结构化的、带注解的**列表，直接投喂给"风险评估 Agent"
 
 ```json
 {
-  "status": "success",
+  "status": "success",  // 或 "no_high_quality_results"
   "total_processed": 150,
   "top_ranked_news": [
     {
       "rank": 1,
       "id": "news_001",
+      "news_id": "toutiao_123456",
       "title": "某锂矿产地发生罢工，原料出口受阻",
-      "risk_label": "High",// 风险标签
-      "risk_category": "Supply_Chain_Disruption", // 风险类别：供应链中断
-      "reasoning": "虽然未直接提及目标企业，但该矿区是其核心原材料主要来源，属重大上游风险。", // 排序算法生成的简短理由
-      "summary": "...", // 提取的摘要
-      "relevance_score": 0.95,// 相关性得分
-      "timeliness_score": 0.90,
-      "authority_score":0.7,
-      "preference——score":0.4,
-      "total_score": 0.83,
-      "K_boost":1.2,
-      "final_score":0.996,
-    },
-
+      "source_platform": "toutiao",
+      "publish_time": "2023-10-10 10:00:00",
+      "reasoning": "检测到上游风险事件(罢工)。虽未直接提及目标企业，但基于知识图谱推断存在供应链传导风险。",  // 排序算法生成的推理理由
+      "breakdown": {
+        "relevance_score": 0.95,  // 相关性得分（0.7×Dense + 0.3×BM25）
+        "timeliness_score": 0.90,  // 时效性得分
+        "authority_score": 0.4,    // 权威性得分
+        "preference_score": 0.5     // 偏好得分
+      },
+      "base_score": 0.83,          // 基础得分（加权求和）
+      "K_boost": 1.4,              // 知识图谱增强系数
+      "textrank_boost": 1.15,       // TextRank 全局重要性加权
+      "is_core_event": true,        // 是否为核心事件标记
+      "total_score": 0.996,         // 最终得分（base_score × K_boost × textrank_boost）
+      "final_score": 0.996          // 最终得分（与 total_score 相同）
+    }
   ],
-  "discarded_count": 140 // 被过滤掉的营销号、低价值新闻
+  "discarded_count": 140,          // 被过滤掉的低价值新闻数量
+  "quality_threshold": 0.3,        // 应用的质量阈值
+  "core_events_count": 5            // 核心事件数量统计
 }
 ```
+
+**输出字段说明**：
+- `status`: 处理状态（`"success"` 或 `"no_high_quality_results"`）
+- `total_processed`: 处理的新闻总数
+- `top_ranked_news`: 排序后的新闻列表（含得分和理由）
+- `discarded_count`: 被过滤的项目数
+- `quality_threshold`: 应用的质量阈值（默认 0.3）
+- `core_events_count`: 核心事件数量（`is_core_event=True` 的新闻数）
 
 ## 六、后续优化
 
@@ -377,23 +490,23 @@ $$
 
 **核心改进点**：
 
-1. **Z-score 归一化增强**（doc_rank.py 第 56-66 行）
+1. **Z-score 归一化增强**（参考 doc_rank.py 第 56-66 行）
    - 在 `normalize_scores()` 中新增 `zscore` 方法选项
    - 用于处理 BM25 分数的长尾分布，避免极端值影响
    - 使用与 doc_rank.py 相同的归一化策略：`(s - min_s/10.0) / (max_s - min_s/10.0)`
 
-2. **TextRank 全局重要性计算**（doc_rank.py 第 27-68 行）
+2. **TextRank 全局重要性计算**（参考 doc_rank.py 第 27-68 行）
    - 新增 `build_news_graph()`: 构建新闻相似度图
    - 新增 `apply_textrank_boost()`: 使用 PageRank 算法计算全局重要性
    - 识别被多篇新闻引用的"核心事件"（如重大供应链风险事件）
    - 在最终得分中应用 TextRank 加权（最多提升 20%）
 
-3. **新闻间相似度计算**（doc_rank.py 第 108-113 行）
-   - 新增 `calculate_inter_news_similarity()`: 基于词汇交集的 Jaccard 相似度
+3. **新闻间相似度计算**（参考 doc_rank.py 第 108-113 行）
+   - 新增 `calculate_inter_news_similarity()`: 优先使用 Embedding 余弦相似度，回退到 Jaccard 相似度
    - 用于改进 MMR 多样性控制，不仅考虑语义相似度，还考虑关键词重叠度
    - 在 `maximal_marginal_relevance()` 中融合语义相似度（70%）和关键词相似度（30%）
 
-4. **质量阈值过滤**（doc_rank.py 第 134 行）
+4. **质量阈值过滤**（参考 doc_rank.py 第 134 行）
    - 在精排后增加质量阈值过滤（threshold=0.3）
    - 当无高质量新闻时，返回明确的提示信息而非强行凑数
    - 避免返回低价值或不相关的新闻结果
