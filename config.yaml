@@ -1,0 +1,94 @@
+# 新闻排序系统配置文件
+
+# 模型配置
+model:
+  dense_model_name: "BAAI/bge-base-zh-v1.5"
+
+# 媒体权重配置（权威性得分）
+media_weights:
+  # 国家级官媒（权重 1.0）
+  人民日报: 1.0
+  新华社: 1.0
+  路透社: 1.0
+  # 行业权威媒体（权重 0.9）
+  财新: 0.9
+  36氪: 0.9
+  36kr: 0.9
+  # 知名媒体（权重 0.85）
+  澎湃新闻: 0.85
+  # 地方/行业媒体（权重 0.7-0.8）
+  每日经济新闻: 0.8
+  北京日报: 0.7
+  # 平台来源（权重 0.4-0.7）
+  微博: 0.4
+  weibo: 0.4
+  头条号: 0.4
+  toutiao: 0.4
+  知乎: 0.6
+  zhihu: 0.6
+  bilibili: 0.5
+  douyin: 0.4
+
+# 风险关键词配置（知识图谱增强）
+risk_keywords:
+  断供: 1.5
+  罢工: 1.4
+  停产: 1.4
+  违规: 1.3
+  制裁: 1.5
+  破产: 1.5
+  环保违规: 1.3
+  地缘政治: 1.2
+  火灾: 1.3
+  违约: 1.3
+  贪腐: 1.3
+
+# 排序算法参数
+ranking:
+  # 基础得分权重（相关性、时效性、权威性、偏好）
+  weights:
+    relevance: 0.6
+    timeliness: 0.4
+    authority: 0.0
+    preference: 0.0
+  # 时效性查询时的动态权重
+  dynamic_weights:
+    relevance: 0.3
+    timeliness: 0.5
+    authority: 0.1
+    preference: 0.1
+  # 时效性衰减系数
+  timeliness:
+    lambda_decay: 0.1
+  # 语义相似度权重（Dense vs BM25）
+  semantic:
+    dense_weight: 0.7
+    bm25_weight: 0.3
+  # 质量阈值
+  quality_threshold: 0.3
+  # TextRank 参数
+  textrank:
+    damping: 0.85
+    max_iter: 100
+    boost_factor: 0.2  # TextRank 权重提升系数
+    core_event_threshold: 0.7  # 核心事件阈值
+  # 图构建参数
+  graph:
+    similarity_threshold: 0.3
+    top_graph_n: 50  # 用于构建图的候选新闻数量
+    ann_k: 10  # FAISS 最近邻搜索数量
+  # MMR 多样性参数
+  mmr:
+    lambda_param: 0.8  # 相关性与多样性权衡
+    top_n_pool: 20  # MMR 候选池大小
+    use_keyword_similarity: true
+
+# 时间线分析参数
+timeline:
+  high_score_threshold: 0.7
+  persistent_event_min_count: 3  # 持续事件所需的高分新闻数量
+
+# 日志配置
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+
