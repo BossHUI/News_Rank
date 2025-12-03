@@ -1,5 +1,6 @@
 faiss==1.5.3
 jieba==0.42.1
+matplotlib==3.10.7
 numpy==2.3.5
 python-dotenv==1.2.1
 PyYAML==6.0.2
