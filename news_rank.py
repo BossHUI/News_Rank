@@ -49,7 +49,7 @@ class ConfigManager:
             'ranking': {
                 'weights': {'relevance': 0.6, 'timeliness': 0.4, 'authority': 0.0, 'preference': 0.0},
                 'dynamic_weights': {'relevance': 0.3, 'timeliness': 0.5, 'authority': 0.1, 'preference': 0.1},
-                'timeliness': {'lambda_decay': 0.1},
+                'timeliness': {'lambda_decay': 0.05, 'unit': 'days'},  # 天级衰减，适合长时间跨度（30天内有效）
                 'semantic': {'dense_weight': 0.7, 'bm25_weight': 0.3},
                 'quality_threshold': 0.3,
                 'textrank': {'damping': 0.85, 'max_iter': 100, 'boost_factor': 0.2, 'core_event_threshold': 0.7},
@@ -265,10 +265,18 @@ class ScoreCalculator:
             
             pub_ts = time.mktime(datetime.strptime(publish_time_str, "%Y-%m-%d %H:%M:%S").timetuple())
             curr_ts = time.time()
-            delta_hours = max(0, (curr_ts - pub_ts) / 3600)  # 避免负数时间差
             
-            lambda_decay = self.config.get('ranking.timeliness.lambda_decay', 0.1)
-            return np.exp(-lambda_decay * delta_hours)
+            # 获取衰减单位配置（默认为天级）
+            decay_unit = self.config.get('ranking.timeliness.unit', 'days')
+            lambda_decay = self.config.get('ranking.timeliness.lambda_decay')
+            
+            # 根据配置的单位计算时间差
+            if decay_unit == 'hours':
+                delta_time = max(0, (curr_ts - pub_ts) / 3600)  # 小时级
+            elif decay_unit == 'days':  # days（默认）
+                delta_time = max(0, (curr_ts - pub_ts) / 86400)  # 天级（86400秒=1天）
+            
+            return np.exp(-lambda_decay * delta_time)
         except Exception as e:
             self.logger.warning(json.dumps({
                 "event": "timeliness_parse_error",
