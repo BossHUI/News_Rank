@@ -250,13 +250,13 @@ class ScoreCalculator:
     
     def calculate_timeliness_score(self, publish_time_str: str) -> float:
         """
-        计算时效性得分，使用指数衰减
+        计算单个新闻的时效性得分（原始指数衰减值，未归一化）
         
         Args:
             publish_time_str: 发布时间字符串 (YYYY-MM-DD 或 YYYY-MM-DD HH:MM:SS)
             
         Returns:
-            范围为 [0, 1] 的时效性得分
+            范围为 [0, 1] 的时效性得分（指数衰减）
         """
         try:
             # 兼容两种时间格式
@@ -276,6 +276,37 @@ class ScoreCalculator:
                 "error": str(e)
             }, ensure_ascii=False))
             return 0.5
+    
+    def calculate_timeliness_scores_batch(self, publish_times: List[str], normalize: bool = True) -> List[float]:
+        """
+        批量计算时效性得分并使用 z-score 归一化
+        
+        通过归一化将时效性得分拉伸到与其他维度（如语义相关性）相同的数值范围，
+        确保时效性权重能够真正体现在最终得分中。
+        
+        Args:
+            publish_times: 发布时间字符串列表
+            normalize: 是否使用 z-score 归一化（默认 True）
+            
+        Returns:
+            归一化后的时效性得分列表，范围为 [0, 1]
+            
+        示例：
+            未归一化：[0.905, 0.819, 0.091, 0.0001]  # 衰减太快，范围差异大
+            归一化后：[1.0, 0.8, 0.2, 0.0]           # 保持相对关系，区分度更好
+        """
+        if not publish_times:
+            return []
+        
+        # 批量计算原始指数衰减得分
+        raw_scores = [self.calculate_timeliness_score(pt) for pt in publish_times]
+        
+        # 如果不需要归一化，直接返回原始得分
+        if not normalize:
+            return raw_scores
+        
+        # 使用 z-score 归一化增强区分度，将时效性得分拉伸到 [0, 1] 范围
+        return self.normalize_scores(raw_scores, method='zscore')
     
     def get_source_weight(self, source_name: str) -> float:
         """
@@ -770,13 +801,21 @@ class NewsRanker:
             for sub_idx, orig_idx in enumerate(top_graph_indices)
         }
         
-        # 3. 为每条新闻打分
+        # 3. 批量计算时效性得分（使用 z-score 归一化）
+        publish_times = [
+            news.get('publish_time', news.get('crawl_time', ''))
+            for news in news_candidates
+        ]
+        timeliness_scores = self.score_calculator.calculate_timeliness_scores_batch(
+            publish_times, normalize=True
+        )
+        
+        # 4. 为每条新闻打分
         ranked_results = []
         for i, news in enumerate(news_candidates):
             # 基础维度得分
             s_sem = dense_weight * dense_scores[i] + bm25_weight * bm25_scores[i]
-            publish_time = news.get('publish_time', news.get('crawl_time', ''))
-            s_time = self.score_calculator.calculate_timeliness_score(publish_time)
+            s_time = timeliness_scores[i]  # 使用批量归一化后的时效性得分
             source = news.get('source_platform', news.get('source', '默认'))
             s_auth = self.score_calculator.get_source_weight(source)
             s_pref = self.score_calculator.calculate_preference_score(
@@ -825,7 +864,7 @@ class NewsRanker:
                 "is_core_event": textrank_weights.get(i, 0.0) > core_event_threshold
             })
         
-        # 4. 排序和过滤
+        # 5. 排序和过滤
         ranked_results.sort(key=lambda x: x['total_score'], reverse=True)
         quality_threshold = self.config.get('ranking.quality_threshold', 0.3)
         high_quality_results = [r for r in ranked_results if r['total_score'] >= quality_threshold]
@@ -833,7 +872,7 @@ class NewsRanker:
         if not high_quality_results:
             return self._format_empty_result(len(news_candidates), quality_threshold, start_ts)
         
-        # 5. MMR 多样性重排
+        # 6. MMR 多样性重排
         top_n_pool = min(
             self.config.get('ranking.mmr.top_n_pool', 20),
             len(high_quality_results)
@@ -844,10 +883,10 @@ class NewsRanker:
             top_k=min(top_k, len(high_quality_results))
         )
         
-        # 6. 格式化输出
+        # 7. 格式化输出
         formatted_output = self._format_output(final_list)
         
-        # 7. 返回结果
+        # 8. 返回结果
         return self._format_result(
             formatted_output,
             len(news_candidates),
