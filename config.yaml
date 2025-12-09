@@ -47,8 +47,8 @@ risk_keywords:
 ranking:
   # 基础得分权重（相关性、时效性、权威性、偏好）
   weights:
-    relevance: 0.6
-    timeliness: 0.4
+    relevance: 0.7
+    timeliness: 0.3
     authority: 0.0
     preference: 0.0
   # 时效性查询时的动态权重
