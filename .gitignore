@@ -12,7 +12,8 @@ test_basic_functions.py
 test_news_rank.py
 example_test.py
 
+test_results/
 
-
+test_comprehensive.py
 
 
