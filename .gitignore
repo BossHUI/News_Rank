@@ -18,3 +18,5 @@ test_comprehensive.py
 optimize4llm.py
 test_with_mysql.py
 demo_timeliness_normalization.py
+test_with_sample_data.py
+sample_input_data.json
