@@ -288,25 +288,25 @@ def create_markdown_summary(optimized_data: Dict[str, Any]) -> str:
     md_lines.append("")
     
     # 元数据
-    metadata = optimized_data.get("metadata", {})
-    md_lines.append("## 处理统计")
-    md_lines.append("")
-    md_lines.append(f"- **状态**: {metadata.get('status', 'unknown')}")
-    md_lines.append(f"- **处理总数**: {metadata.get('total_processed', 0)}")
-    md_lines.append(f"- **返回数量**: {metadata.get('returned_count', 0)}")
-    md_lines.append(f"- **过滤数量**: {metadata.get('discarded_count', 0)}")
-    md_lines.append(f"- **核心事件数**: {metadata.get('core_events_count', 0)}")
-    md_lines.append("")
+    # metadata = optimized_data.get("metadata", {})
+    # md_lines.append("## 处理统计")
+    # md_lines.append("")
+    # md_lines.append(f"- **状态**: {metadata.get('status', 'unknown')}")
+    # md_lines.append(f"- **处理总数**: {metadata.get('total_processed', 0)}")
+    # md_lines.append(f"- **返回数量**: {metadata.get('returned_count', 0)}")
+    # md_lines.append(f"- **过滤数量**: {metadata.get('discarded_count', 0)}")
+    # md_lines.append(f"- **核心事件数**: {metadata.get('core_events_count', 0)}")
+    # md_lines.append("")
     
     # 摘要
     if "summary" in optimized_data:
         summary = optimized_data["summary"]
-        md_lines.append("## 结果摘要")
+        # md_lines.append("## 结果摘要")
         md_lines.append("")
         md_lines.append(f"### 排名第一的新闻")
         md_lines.append(f"- **标题**: {summary['top_news']['title']}")
         md_lines.append(f"- **得分**: {summary['top_news']['score']}")
-        md_lines.append(f"- **推理**: {summary['top_news']['reasoning']}")
+        # md_lines.append(f"- **推理**: {summary['top_news']['reasoning']}")
         md_lines.append("")
         
         if summary.get("core_events"):
@@ -324,7 +324,7 @@ def create_markdown_summary(optimized_data: Dict[str, Any]) -> str:
         md_lines.append("")
         md_lines.append(f"**得分**: {news['score']}")
         md_lines.append(f"**核心事件**: {'是' if news.get('is_core_event') else '否'}")
-        md_lines.append(f"**推理**: {news['reasoning']}")
+        # md_lines.append(f"**推理**: {news['reasoning']}")
         md_lines.append("")
         md_lines.append("**内容**:")
         md_lines.append(f"> {news['content']}")
@@ -332,20 +332,20 @@ def create_markdown_summary(optimized_data: Dict[str, Any]) -> str:
         md_lines.append("**来源**: " + news['source'])
         md_lines.append("**发布时间**: " + news['publish_time'])
         md_lines.append("")
-        md_lines.append("**细分得分**:")
-        scores = news.get("scores", {})
-        md_lines.append(f"- 相关性: {scores.get('relevance', 0)}")
-        md_lines.append(f"- 时效性: {scores.get('timeliness', 0)}")
-        md_lines.append(f"- 权威性: {scores.get('authority', 0)}")
-        md_lines.append(f"- 偏好度: {scores.get('preference', 0)}")
-        md_lines.append("")
+        # md_lines.append("**细分得分**:")
+        # scores = news.get("scores", {})
+        # md_lines.append(f"- 相关性: {scores.get('relevance', 0)}")
+        # md_lines.append(f"- 时效性: {scores.get('timeliness', 0)}")
+        # md_lines.append(f"- 权威性: {scores.get('authority', 0)}")
+        # md_lines.append(f"- 偏好度: {scores.get('preference', 0)}")
+        # md_lines.append("")
         
-        if "enhancements" in news:
-            enh = news["enhancements"]
-            md_lines.append("**增强系数**:")
-            md_lines.append(f"- 知识图谱: {enh.get('knowledge_graph_boost', 1.0)}")
-            md_lines.append(f"- TextRank: {enh.get('textrank_boost', 1.0)}")
-            md_lines.append("")
+        # if "enhancements" in news:
+        #     enh = news["enhancements"]
+        #     md_lines.append("**增强系数**:")
+        #     md_lines.append(f"- 知识图谱: {enh.get('knowledge_graph_boost', 1.0)}")
+        #     md_lines.append(f"- TextRank: {enh.get('textrank_boost', 1.0)}")
+        #     md_lines.append("")
         
         md_lines.append("---")
         md_lines.append("")
