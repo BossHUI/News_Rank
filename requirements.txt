@@ -1,5 +1,0 @@
-jieba==0.42.1
-pymysql==1.1.2
-PyYAML==6.0.2
-rank_bm25==0.2.2
-sentence_transformers==5.1.0
