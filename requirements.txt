@@ -1,0 +1,9 @@
+faiss==1.5.3
+jieba==0.42.1
+matplotlib==3.10.8
+numpy==2.4.0
+pymysql==1.1.2
+python-dotenv==1.2.1
+PyYAML==6.0.3
+rank_bm25==0.2.2
+sentence_transformers==5.1.0
