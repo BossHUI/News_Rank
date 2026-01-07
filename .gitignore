@@ -12,6 +12,7 @@ test_basic_functions.py
 test_news_rank.py
 example_test.py
 
+test/
 test_results/
 
 test_comprehensive.py
@@ -20,3 +21,8 @@ test_with_mysql.py
 demo_timeliness_normalization.py
 test_with_sample_data.py
 sample_input_data.json
+
+test_output_llm.json
+test_output_llm.md
+test_output_summary.txt
+test_output.json
