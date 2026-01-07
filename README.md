@@ -59,13 +59,12 @@
 **技术层面**：**多维细粒度打分**，对每篇候选新闻进行多维度量化评估
 
 **逻辑层面**：将各维度得分按预设权重加权求和，并引入知识图谱提供的上下文信息（如产业链关系、实体类型等）动态调整最终得分。
-
 $$
 \mathrm{Score}_{\mathrm{total}} = S_{base} \times K_{boost} \times \text{textrank\_boost}
 $$
 
 其中：
-- $S_{base} = \sum_{i=1}^nS_{\mathrm{dim}_i}\times W_{\mathrm{dim}_i}$：基础得分（加权求和）
+- S_{base} = \sum_{i=1}^nS_{\mathrm{dim}_i}\times W_{\mathrm{dim}_i}$：基础得分（加权求和）
   - $S_{dim}$：第 *i* 个维度（相关性、时效性、权威性、偏好/风险）的原始得分（0~1）
   - $W_{dim}$：各维度权重
 - $K_{boost}$：知识图谱增强系数（≥1.0，由风险关键词匹配触发）
