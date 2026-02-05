@@ -1,4 +1,4 @@
-# 新闻排序系统
+# 基于多维度融合与知识增强的个性化新闻重排序
 
 ## 一、核心设计原则
 
@@ -64,7 +64,7 @@ $$
 $$
 
 其中：
-- S_{base} = \sum_{i=1}^nS_{\mathrm{dim}_i}\times W_{\mathrm{dim}_i}$：基础得分（加权求和）
+- $S_{\mathrm{base}} = \sum_{i=1}^n S_{\mathrm{dim}_i} \times W_{\mathrm{dim}_i}$：基础得分（加权求和）
   - $S_{dim}$：第 *i* 个维度（相关性、时效性、权威性、偏好/风险）的原始得分（0~1）
   - $W_{dim}$：各维度权重
 - $K_{boost}$：知识图谱增强系数（≥1.0，由风险关键词匹配触发）
@@ -81,7 +81,7 @@ $$
 其中：
 - $S_{base}$：基础得分（加权求和）
 - $K_{boost}$：知识图谱增强系数（≥1.0）
-- $\text{textrank\_boost}$：TextRank 全局重要性加权（1.0~1.2）
+- $textrank_{\text{boost}}$：TextRank 全局重要性加权（1.0~1.2）
 
 ### 1. 语义相关性 (Semantic Relevance) - 权重最高
 
