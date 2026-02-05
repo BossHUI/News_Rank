@@ -358,7 +358,7 @@ $$
    - **权威性**：$S_{auth} = \text{get\_source\_weight}(\text{source\_platform})$（查表映射）
    - **偏好得分**：$S_{pref} = \text{calculate\_preference\_score}(\text{tags}, \text{user\_pref}, \text{news\_embedding})$（优先使用 Embedding 语义相似度）
    - **动态权重调整**：
-     - 默认：$W_{rel}=0.6, W_{time}=0.4, W_{auth}=0.0, W_{pref}=0.0$
+     - 默认：$W_{rel}=0.7, W_{time}=0.3, W_{auth}=0.0, W_{pref}=0.0$
      - 若查询含"最新"或"今日"：$W_{rel}=0.3, W_{time}=0.5, W_{auth}=0.1, W_{pref}=0.1$
    - **基础得分**：$S_{base} = S_{rel} \times W_{rel} + S_{time} \times W_{time} + S_{auth} \times W_{auth} + S_{pref} \times W_{pref}$
    - **知识图谱增强**：$K_{boost}, \text{reasoning} = \text{apply\_knowledge\_boost}(\text{news\_item}, \text{target\_entity})$（基于风险关键词匹配）
@@ -1055,11 +1055,7 @@ python optimize_for_llm.py
 
 这些优化可以显著减少token消耗，提高LLM的理解效率。
 
-- 
-
-### 
-
-## 九、主程序使用说明
+## 九、主程序使用说明(.new)
 
 为了简化新闻排序系统的使用流程，整合了数据库操作、排序服务调用和结果优化输出等功能，创建了一个统一的主程序 `news_ranking_main.py`。该程序提供了一站式的新闻排序解决方案，从数据获取到结果输出的完整工作流。
 
